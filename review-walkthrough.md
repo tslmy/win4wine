@@ -86,7 +86,7 @@ The outputs that the scripts read are `extract --missing`, `media`, `extract-ver
 |---|---|
 | `go test ./...` on amd64 and 386 | Passed |
 | `go vet` on amd64, 386 and arm64 | Passed |
-| CI on this pull request | Passed (the release job was skipped) |
+| CI on this pull request | Passed on the first commit. For the second, see the Checks tab |
 | Old and new binary side by side: four extractions, four kinds of prefix, `migrate`, `display`, `pins`, `extras`, small commands | Same files, modes, attributes, Wine calls and exit statuses, apart from the changes listed in the description |
 | Outputs that the scripts read, `master` against this branch | Same for the kinds of values that the scripts read |
 
