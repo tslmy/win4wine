@@ -153,8 +153,10 @@ def show_desktop():
         shown = lambda: (bool(windows('CabinetWClass')), bool(windows('Win4WineProxy')))
         wait(lambda: shown() == (True, True), 'a Linux window with its frame')
         for _ in range(2):
+            time.sleep(.5)  # as a person: a press right after the windows changed can be lost
             xdotool('key', 'super+d')
             wait(lambda: shown() == (False, False), 'it minimizes the windows')
+            time.sleep(.5)
             xdotool('key', 'super+d')
             wait(lambda: shown() == (True, True), 'it brings the windows back')
     finally:
