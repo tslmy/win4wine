@@ -32,6 +32,7 @@ applications):
 - an active full screen window above the taskbar, below a topmost window
 - snapping: a window dragged to the screen's edges, and the proxy's commands
 - a Wine program that is killed: the next window, or the desktop, has the keyboard
+- the primary output's place in X, in a second compositor with two outputs
 - after the keyboard moved, the messages that wake fcitx5 before 5.1.13 (as tests/input_method_wake.py)
 
   LABWC=.local/labwc-install/bin/labwc python3 tests/wayland_compositor.py
@@ -69,6 +70,14 @@ def main():
     if not os.environ.get('DISPLAY'):
         print('needs an X display (Xvfb) for the nested compositor', file=sys.stderr)
         return 77
+    session(1, run)
+    session(2, run_outputs)
+    print('ok')
+    return 0
+
+
+def session(outputs, checks):
+    """A compositor of its own with this many outputs (windows on DISPLAY), for CHECKS"""
     work = Path(tempfile.mkdtemp(prefix='w4w-labwc-'))
     runtime = work / 'runtime'
     ipc = work / 'ipc'
@@ -88,7 +97,7 @@ def main():
                        f'echo "$DISPLAY" > {started}\n')
     startup.chmod(0o755)
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), WIN4WINE_IPC=str(ipc), WLR_BACKENDS='x11',
-               WLR_X11_OUTPUTS='1', WLR_RENDERER='pixman', WLR_NO_HARDWARE_CURSORS='1')
+               WLR_X11_OUTPUTS=str(outputs), WLR_RENDERER='pixman', WLR_NO_HARDWARE_CURSORS='1')
     log = (work / 'labwc.log').open('w')
     labwc = subprocess.Popen([LABWC, '-C', str(config), '-s', str(startup)], env=env, stdout=log,
                              stderr=subprocess.STDOUT, start_new_session=True)
@@ -96,9 +105,7 @@ def main():
         xdisplay = wait(lambda: started.exists() and started.read_text().strip(), 'compositor started', 30)
         time.sleep(1)  # the scale applies
         d = display.Display(xdisplay)
-        run(d, ipc, labwc.pid)
-        print('ok')
-        return 0
+        checks(d, ipc, labwc.pid)
     finally:
         os.killpg(labwc.pid, signal.SIGTERM)
         labwc.wait(10)
@@ -956,6 +963,23 @@ def run(d, ipc, compositor):
     make('Wake', 300, 200, 200, 150, 'Wake', 0x7001)
     times = wakes(2.5)
     assert 2 <= len(times) <= 4 and .1 < times[0] < 1 and .9 < times[-1] < 2, times
+
+
+def run_outputs(d, ipc, _compositor):
+    """The output named in "primary" (session.json's, from the supervisor) is at 0,0 in X, and RandR's primary"""
+    root = d.screen().root
+
+    def monitors():
+        return [(m.width_in_pixels, m.height_in_pixels, m.x, m.y, m.primary) for m in root.xrandr_get_monitors().monitors]
+
+    def primary(name, expected):
+        (ipc / 'primary.tmp').write_text(name + '\n')
+        (ipc / 'primary.tmp').replace(ipc / 'primary')
+        wait(lambda: sorted(monitors()) == sorted(expected), f'{name} is the primary output', show=monitors)
+
+    other = 1024, 768  # X11-2, as wlroots makes it
+    primary('X11-2', [(*other, 0, 0, 1), (WIDTH, HEIGHT, other[0], 0, 0)])
+    primary('X11-1', [(WIDTH, HEIGHT, 0, 0, 1), (*other, WIDTH, 0, 0)])
 
 
 XCLIENT = '''import sys

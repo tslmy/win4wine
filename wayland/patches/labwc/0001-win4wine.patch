@@ -183,10 +183,10 @@ As bridge-wm does, also for Windows 7's shell:
  src/view-impl-common.c     |   15 +-
  src/view.c                 |   43 +-
  src/win4wine.c             | 3745 ++++++++++++++++++++++++++++++++++++++++++++
- src/xwayland-scale.c       |  566 +++++++
+ src/xwayland-scale.c       |  571 +++++++
  src/xwayland-unmanaged.c   |   54 +-
  src/xwayland.c             |  359 ++++-
- 28 files changed, 5231 insertions(+), 132 deletions(-)
+ 28 files changed, 5236 insertions(+), 132 deletions(-)
 
 diff --git a/include/labwc.h b/include/labwc.h
 index d7f4321..b575bbe 100644
@@ -5253,10 +5253,10 @@ index 0000000..1a3a9c1
 +}
 diff --git a/src/xwayland-scale.c b/src/xwayland-scale.c
 new file mode 100644
-index 0000000..5616153
+index 0000000..7987228
 --- /dev/null
 +++ b/src/xwayland-scale.c
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,571 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* win4wine: Xwayland clients at the outputs' own resolution (see xwayland-scale.h). */
 +#include <math.h>
@@ -5821,6 +5821,11 @@ index 0000000..5616153
 +	}
 +	wl_list_for_each(xo, &xdg_outputs, link) {
 +		send_details(xo);
++		/* Xwayland applies it only after wl_output's own done */
++		struct wlr_output *wlr_output = wlr_output_from_resource(xo->output_resource);
++		if (wlr_output) {
++			wlr_output_schedule_done(wlr_output);
++		}
 +	}
 +}
 diff --git a/src/xwayland-unmanaged.c b/src/xwayland-unmanaged.c
