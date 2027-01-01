@@ -42,54 +42,77 @@ These maps show `master` at 4046453. Each box is a file or a Go package, and its
 - **Some red needs new tests or a whole session.** `session/supervisor.c` is at 0% here because its test needs a running ReactOS session. The setup code for Windows 2000 and 7 is at about 10%.
 - **Some red needs people.** Many tests of the logon screens need files from a Windows disc, which must never be in CI.
 
-Coverage only says that a line ran, not that its result was checked. I'd use it to find blind spots, not as a target.
+Coverage only says that a line ran, not that its result was checked. I'd use it to find blind spots, not as a target. It should go up over time, and a big drop deserves a question in review.
+
+## Goal and milestones
+
+**The goal: we find shell bugs before users do, and fixed bugs stay fixed.**
+
+| Milestone | Reached when |
+|---|---|
+| **1. CI runs the tests we have** | Every existing test that needs no Windows files runs on each PR, and the PR shows the coverage. The Wayland test counts for the next milestone. |
+| **2. A user session passes in CI** | The ReactOS session of #224 passes on both X11 and Wayland, and the gaps of the Wayland test are filled (#231). |
+| **3. The other shells are tested too** | With their own files, a maintainer can run the same session on XP, 2000 and 7, and the other tests that need those files, without setting up each test by hand. I'd propose to do that before each release. |
+| **4. Every C file has a test** | The list of known gaps in #227 is empty, or says why a file needs no test. It has 32 of 102 files today. |
+
+None of them is a percentage on purpose. A target like 80% would reward easy tests over useful ones, and the number can't count the tests that need Windows files.
+
+**One habit helps more than any milestone: a bug fix comes with a test that fails without the fix**, wherever that is practical.
 
 ## Plan
 
-An arrow means "has to come first".
+An arrow means "has to come first". The purple boxes are the milestones.
 
 ```mermaid
 flowchart LR
-    P223["PR 223<br>Run the tests that need<br>neither Wine nor Windows"]
-    P224["PR 224<br>Use a ReactOS session<br>as a person would"]
-    P225["PR 225<br>Run 41 probes of<br>the Wine patches"]
-    P230["PR 230<br>Show coverage<br>on each PR"]
-    BADGE["Issue 228<br>Badges in the README,<br>if wanted"]
-    I229["Issue 229<br>The same session on<br>XP, 2000 and 7"]
-    W1["PR 232<br>Run the existing<br>compositor test"]
-    W2["Issue 231, step 2<br>Fill that test's gaps"]
-    W3["Issue 231, step 3<br>ReactOS session<br>on Wayland"]
-    I50["Issue 50<br>Move to Wine 12 and<br>win4wine/wine"]
-    BIN["Issue 234<br>Download Wine in CI<br>instead of building it"]
-    P227["PR 227<br>New C files<br>need a test"]
-    WIN["Issue 233<br>One command for tests<br>that need Windows files"]
+    W1["PR 232<br>Wayland<br>compositor test"] --> W2["Issue 231, step 2<br>Fill that<br>test's gaps"]
+    W1 --> W3["Issue 231, step 3<br>ReactOS session<br>on Wayland"]
+    P224["PR 224<br>ReactOS<br>session"] --> W3
+    P224 --> I229["Issue 229<br>Same session on<br>XP, 2000 and 7"]
+    P224 --> SIX["Issue 222<br>Six more tests<br>that need Wine"]
+    P224 --> P225["PR 225<br>Probes of the<br>Wine patches"]
+    P223["PR 223<br>Tests without<br>Wine or Windows"] --> P225
+    P223 --> P230["PR 230<br>Coverage on<br>each PR"]
+    P227["PR 227<br>New C files<br>need a test"] --> GAPS["Write tests for<br>the 32 C files<br>without one"]
+    I50["Issue 50<br>Move to<br>Wine 12"] --> BIN["Issue 234<br>Download Wine<br>in CI"]
+    WIN["Issue 233<br>Other tests that<br>need Windows files"]
 
-    P223 --> P225
-    P224 --> P225
-    P223 --> P230 --> BADGE
-    P224 --> I229
-    P224 --> W3
-    W1 --> W2
-    W1 --> W3
-    I50 --> BIN
+    W2 --> M2(["Milestone 2<br>A user session<br>passes in CI"])
+    W3 --> M2
+    I229 --> M3(["Milestone 3<br>The other shells<br>are tested too"])
+    WIN ---> M3
+    SIX --> M1(["Milestone 1<br>CI runs the<br>tests we have"])
+    P225 --> M1
+    P230 --> M1
+    P230 --> BADGE["Issue 228<br>README badges,<br>if wanted"]
+    GAPS --> M4(["Milestone 4<br>Every C file<br>has a test"])
+    M2 --> GOAL(["Goal<br>We find bugs before<br>users do, and fixed<br>bugs stay fixed"])
+    M3 --> GOAL
+    M1 --> GOAL
+    M4 --> GOAL
 
     classDef review fill:#1a7f37,stroke:#1a7f37,color:#ffffff
     classDef draft fill:#57606a,stroke:#57606a,color:#ffffff
     classDef planned fill:#ffffff,stroke:#57606a,color:#1f2328,stroke-dasharray:5 4
     classDef other fill:#ddf4ff,stroke:#0969da,color:#1f2328
-    class P223,P224,P225,P227 review
-    class P230,W1 draft
-    class BADGE,I229,W2,W3,WIN,BIN planned
+    classDef milestone fill:#8250df,stroke:#8250df,color:#ffffff
+    classDef goal fill:#bf3989,stroke:#bf3989,color:#ffffff
+    class P223,P224,P225,P227,P230,W1 review
+    class BADGE,I229,W2,W3,WIN,GAPS,SIX,BIN planned
     class I50 other
+    class M1,M2,M3,M4 milestone
+    class GOAL goal
 ```
 
-Green is ready for review, gray is a draft, a dashed border is planned, and light blue is work outside this plan.
+Green is ready for review, gray is a draft, a dashed border is planned, and light blue is work outside this plan. No milestone waits for the boxes that don't lead to one, but they are still worth doing.
 
 **On every PR** (#222)
 - [ ] #223
 - [ ] #224
 - [ ] #225 contains the two above, so it goes last
+- [ ] Try the six scripts that need Wine and are in none of these PRs yet (listed in #222)
 - [ ] #227
+- [ ] Write tests for the C files on the list in #227, or note why one needs none
 
 **Show what is tested** (#228)
 - [ ] #230 contains #223
