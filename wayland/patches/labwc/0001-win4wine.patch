@@ -157,6 +157,10 @@ As bridge-wm does, also for Windows 7's shell:
 - Fcitx5 before 5.1.13 gets a message 150 ms and 1 s after the keyboard moves,
   as from bridge-wm: a Wine program that asked it for an input context could
   hang until another program talked to it.
+- "primary" in session.json works for a monitor that is not the leftmost:
+  Xwayland takes the new places only after wl_output's own done, and the
+  taskbar, whose border reaches into the next monitor in X, was stretched
+  over both.
 ---
  include/labwc.h            |    5 +
  include/ssd.h              |    2 +
@@ -183,10 +187,10 @@ As bridge-wm does, also for Windows 7's shell:
  src/view-impl-common.c     |   15 +-
  src/view.c                 |   43 +-
  src/win4wine.c             | 3745 ++++++++++++++++++++++++++++++++++++++++++++
- src/xwayland-scale.c       |  566 +++++++
+ src/xwayland-scale.c       |  593 +++++++
  src/xwayland-unmanaged.c   |   54 +-
  src/xwayland.c             |  359 ++++-
- 28 files changed, 5231 insertions(+), 132 deletions(-)
+ 28 files changed, 5258 insertions(+), 132 deletions(-)
 
 diff --git a/include/labwc.h b/include/labwc.h
 index d7f4321..b575bbe 100644
@@ -5253,10 +5257,10 @@ index 0000000..1a3a9c1
 +}
 diff --git a/src/xwayland-scale.c b/src/xwayland-scale.c
 new file mode 100644
-index 0000000..5616153
+index 0000000..8917246
 --- /dev/null
 +++ b/src/xwayland-scale.c
-@@ -0,0 +1,566 @@
+@@ -0,0 +1,593 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/* win4wine: Xwayland clients at the outputs' own resolution (see xwayland-scale.h). */
 +#include <math.h>
@@ -5490,6 +5494,28 @@ index 0000000..5616153
 +}
 +
 +/*
++ * Outputs next to each other in X space need not be so in the layout: the
++ * primary one comes first in X. A window that reaches only a little into such
++ * a neighbour (the taskbar's border, a window dragged over the edge) is not
++ * torn apart to both, unlike XP's desktop, which covers them all.
++ */
++static bool
++strays(const struct part *parts, int count)
++{
++	bool apart = false, covers = true;
++	for (int i = 0; i < count; i++) {
++		int width, height;
++		wlr_output_transformed_resolution(parts[i].output->wlr_output, &width, &height);
++		covers &= parts[i].xbox.width == width;
++		for (int j = 0; j < count; j++) {
++			apart |= parts[i].xbox.x + parts[i].xbox.width == parts[j].xbox.x
++				&& parts[i].box.x + parts[i].box.width != parts[j].box.x;
++		}
++	}
++	return apart && !covers;
++}
++
++/*
 + * One part for the whole window when its outputs show X space alike (the
 + * same scale, side by side as in X space); otherwise a part per output.
 + */
@@ -5503,7 +5529,7 @@ index 0000000..5616153
 +			|| fabs(parts[i].offset_x - parts[0].offset_x) > 0.01
 +			|| fabs(parts[i].offset_y - parts[0].offset_y) > 0.01;
 +	}
-+	if (!mixed) {
++	if (!mixed || strays(parts, count)) {
 +		whole_window(server, xbox, &parts[0]);
 +		return 1;
 +	}
@@ -5821,6 +5847,11 @@ index 0000000..5616153
 +	}
 +	wl_list_for_each(xo, &xdg_outputs, link) {
 +		send_details(xo);
++		/* Xwayland applies it only after wl_output's own done */
++		struct wlr_output *wlr_output = wlr_output_from_resource(xo->output_resource);
++		if (wlr_output) {
++			wlr_output_schedule_done(wlr_output);
++		}
 +	}
 +}
 diff --git a/src/xwayland-unmanaged.c b/src/xwayland-unmanaged.c

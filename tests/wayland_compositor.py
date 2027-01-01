@@ -28,6 +28,8 @@ applications):
 - a Wine window that does not answer: in hung.tsv after the user turned to it, its ghost in its place
   until it answers, with the keyboard and where the ghost was moved to
 - hung.tsv: a Linux window that does not answer after "close", until it answers or goes
+- the primary output's place in X, and a taskbar that reaches over its edges, in a second compositor with
+  two outputs
 - after the keyboard moved, the messages that wake fcitx5 before 5.1.13 (as tests/input_method_wake.py)
 
   LABWC=.local/labwc-install/bin/labwc python3 tests/wayland_compositor.py
@@ -63,6 +65,14 @@ def main():
     if not os.environ.get('DISPLAY'):
         print('needs an X display (Xvfb) for the nested compositor', file=sys.stderr)
         return 77
+    session(1, SCALE, run)
+    session(2, 1, run_outputs)
+    print('ok')
+    return 0
+
+
+def session(outputs, scale, checks):
+    """A compositor of its own with this many outputs (windows on DISPLAY), X11-1 at SCALE, for CHECKS"""
     work = Path(tempfile.mkdtemp(prefix='w4w-labwc-'))
     runtime = work / 'runtime'
     ipc = work / 'ipc'
@@ -75,11 +85,11 @@ def main():
         shutil.copy(root / 'wayland/labwc' / name, config / name)
     started = work / 'started'
     startup = work / 'startup.sh'
-    startup.write_text(f'#!/bin/sh\nwlr-randr --output X11-1 --custom-mode {WIDTH}x{HEIGHT} --scale {SCALE}\n'
+    startup.write_text(f'#!/bin/sh\nwlr-randr --output X11-1 --custom-mode {WIDTH}x{HEIGHT} --scale {scale}\n'
                        f'echo "$DISPLAY" > {started}\n')
     startup.chmod(0o755)
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), WIN4WINE_IPC=str(ipc), WLR_BACKENDS='x11',
-               WLR_X11_OUTPUTS='1', WLR_RENDERER='pixman', WLR_NO_HARDWARE_CURSORS='1')
+               WLR_X11_OUTPUTS=str(outputs), WLR_RENDERER='pixman', WLR_NO_HARDWARE_CURSORS='1')
     log = (work / 'labwc.log').open('w')
     labwc = subprocess.Popen([LABWC, '-C', str(config), '-s', str(startup)], env=env, stdout=log,
                              stderr=subprocess.STDOUT, start_new_session=True)
@@ -87,9 +97,7 @@ def main():
         xdisplay = wait(lambda: started.exists() and started.read_text().strip(), 'compositor started', 30)
         time.sleep(1)  # the scale applies
         d = display.Display(xdisplay)
-        run(d, ipc, labwc.pid)
-        print('ok')
-        return 0
+        checks(d, ipc, labwc.pid)
     finally:
         os.killpg(labwc.pid, signal.SIGTERM)
         labwc.wait(10)
@@ -792,6 +800,41 @@ def run(d, ipc, compositor):
     make('Wake', 300, 200, 200, 150, 'Wake', 0x7001)
     times = wakes(2.5)
     assert 2 <= len(times) <= 4 and .1 < times[0] < 1 and .9 < times[-1] < 2, times
+
+
+def run_outputs(d, ipc, _compositor):
+    """The output named in "primary" (session.json's, from the supervisor) is at 0,0 in X, and RandR's primary"""
+    root = d.screen().root
+
+    def monitors():
+        return [(m.width_in_pixels, m.height_in_pixels, m.x, m.y, m.primary) for m in root.xrandr_get_monitors().monitors]
+
+    def primary(name, expected):
+        (ipc / 'primary.tmp').write_text(name + '\n')
+        (ipc / 'primary.tmp').replace(ipc / 'primary')
+        wait(lambda: sorted(monitors()) == sorted(expected), f'{name} is the primary output', show=monitors)
+
+    other = 1024, 768  # X11-2, as wlroots makes it
+    primary('X11-2', [(*other, 0, 0, 1), (WIDTH, HEIGHT, other[0], 0, 0)])
+
+    # ReactOS's taskbar reaches 2 pixels over both sides of its monitor. X11-1 is on the
+    # right in X, but on the left in the layout: the taskbar is not stretched over both.
+    x, y, width, height = box = -2, other[1] - 28, other[0] + 4, 60
+    bar = root.create_window(*box, 0, X.CopyFromParent, X.InputOutput, X.CopyFromParent, background_pixel=0x406080)
+    bar.set_wm_normal_hints(flags=Xutil.USPosition | Xutil.USSize, x=x, y=y, width=width, height=height)
+    bar.change_property(d.intern_atom('_MOTIF_WM_HINTS'), d.intern_atom('_MOTIF_WM_HINTS'), 32, [2, 0, 0, 0, 0])
+    bar.change_property(d.intern_atom('_WIN4WINE_CLASS'), Xatom.STRING, 8, b'Shell_TrayWnd')
+    bar.map()
+    d.flush()
+    time.sleep(1)
+    bar.configure(x=x, y=y, width=width, height=30)  # as Explorer, which sets its height again
+    d.flush()
+    time.sleep(1)
+    g, origin = bar.get_geometry(), bar.translate_coords(root, 0, 0)
+    assert (-origin.x, -origin.y, g.width) == box[:3], ('the taskbar', -origin.x, -origin.y, g.width, g.height)
+    bar.destroy()
+
+    primary('X11-1', [(WIDTH, HEIGHT, 0, 0, 1), (*other, WIDTH, 0, 0)])
 
 
 XCLIENT = '''import sys
