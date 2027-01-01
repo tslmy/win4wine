@@ -25,7 +25,7 @@ SHELLS = {
     'reactos': dict(program=r'C:\ros\ros-explorer.exe', start_menu='BaseBar',
                     unknown_type='Open With', my_computer=(37, 90)),
     'xp': dict(program=r'C:\xp\xp-explorer.exe', start_menu='DV2ControlHost',
-               unknown_type='Windows', my_computer="not on XP's desktop until the user puts it there"),
+               unknown_type='Windows', my_computer=(37, 95)),
     'win2k': dict(program=r'C:\win2k\w2k-explorer.exe', start_menu='BaseBar',
                   unknown_type='Open With', my_computer=(37, 90)),
     'win7': dict(program=r'C:\w7\w7-explorer.exe', start_menu='DV2ControlHost',
