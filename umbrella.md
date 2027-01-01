@@ -56,13 +56,13 @@ flowchart LR
     P230["PR 230<br>Show coverage<br>on each PR"]
     BADGE["Issue 228<br>Badges in the README,<br>if wanted"]
     I229["Issue 229<br>The same session on<br>XP, 2000 and 7"]
-    W1["Issue 231, step 1<br>Run the existing<br>compositor test"]
+    W1["PR 232<br>Run the existing<br>compositor test"]
     W2["Issue 231, step 2<br>Fill that test's gaps"]
     W3["Issue 231, step 3<br>ReactOS session<br>on Wayland"]
     I50["Issue 50<br>Move to Wine 12 and<br>win4wine/wine"]
-    BIN["Issue @@BIN@@<br>Download Wine in CI<br>instead of building it"]
+    BIN["Issue 234<br>Download Wine in CI<br>instead of building it"]
     P227["PR 227<br>New C files<br>need a test"]
-    WIN["Issue @@WIN@@<br>One command for tests<br>that need Windows files"]
+    WIN["Issue 233<br>One command for tests<br>that need Windows files"]
 
     P223 --> P225
     P224 --> P225
@@ -78,8 +78,8 @@ flowchart LR
     classDef planned fill:#ffffff,stroke:#57606a,color:#1f2328,stroke-dasharray:5 4
     classDef other fill:#ddf4ff,stroke:#0969da,color:#1f2328
     class P223,P224,P225,P227 review
-    class P230 draft
-    class BADGE,I229,W1,W2,W3,WIN,BIN planned
+    class P230,W1 draft
+    class BADGE,I229,W2,W3,WIN,BIN planned
     class I50 other
 ```
 
@@ -96,16 +96,16 @@ Green is ready for review, gray is a draft, a dashed border is planned, and ligh
 - [ ] Badges in the README, if wanted (the question is in #228)
 
 **Wayland** (#231)
-- [ ] Run `tests/wayland_compositor.py` in CI. It needs the patched labwc, but no Wine and no GPU. In my trial it took about two minutes, including the build.
+- [ ] #232 runs `tests/wayland_compositor.py` in CI. It needs the patched labwc, but no Wine and no GPU. In my trial it took about two minutes, including the build.
 - [ ] Fill its gaps: full-screen windows, the next window after a program is killed, Alt+Tab and the Windows keys, snapping, and the primary monitor
 - [ ] Run the session of #224 on Wayland too. In my trial, a folder window that was told to close right after it opened failed to close in 5 of 25 tries, but in none of 25 on X11. I have to check first whether that is a real bug, because I had mixed versions.
 
 **With your own Windows files, on your own computer**
 - [ ] #229
-- [ ] #@@WIN@@
+- [ ] #233
 
 **Later**
-- [ ] #@@BIN@@, after #50
+- [ ] #234, after #50
 
 Some things will still need people: real graphics cards, monitors and input devices, and how things look and feel.
 
