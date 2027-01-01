@@ -86,7 +86,7 @@ flowchart LR
     P230 --> M1
     P230 --> BADGE["Issue 228<br>README badges,<br>if wanted"]
     GAPS --> M4(["Milestone 4<br>Every C file<br>has a test"])
-    M2 --> GOAL(["Goal<br>We find bugs before<br>users do, and fixed<br>bugs stay fixed"])
+    M2 --> GOAL(["Goal<br>Find bugs first,<br>keep them fixed"])
     M3 --> GOAL
     M1 --> GOAL
     M4 --> GOAL
