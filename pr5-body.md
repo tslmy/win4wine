@@ -5,7 +5,7 @@ _Requested by **Ming** · [project thread](https://claude.ai/code/project/chan_0
 
 Step 1 of #228. Nothing changes for users. Each CI run now shows how much of the code the tests run, and a PR also shows the change from `master`. No third-party service or write access, and no PR fails because of a percentage.
 
-**This PR contains #223. Please merge that one first;** only the last commit is new here.
+**This PR contains #223. Please merge that one first;** only the last two commits are new here.
 
 - **`tests/coverage/run.sh`** builds the Linux programs so that they count the lines that run (GCC's `--coverage`), then runs `tests/run.sh` and `w4w`'s Go tests. `report.py` writes the table from `gcovr`'s and Go's results.
 - **`tests.yml`** has a second job, `coverage`, beside `tests`. Its table is in the run's summary, and the totals are a notice. A run on `master` keeps its numbers in the Actions cache, where PRs read them.
