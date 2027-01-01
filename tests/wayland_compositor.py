@@ -28,10 +28,15 @@ applications):
 - a Wine window that does not answer: in hung.tsv after the user turned to it, its ghost in its place
   until it answers, with the keyboard and where the ghost was moved to
 - hung.tsv: a Linux window that does not answer after "close", until it answers or goes
+- Alt+Tab and the Windows keys over a Linux window, and Alt+Tab without the proxy
+- an active full screen window above the taskbar, below a topmost window
+- snapping: a window dragged to the screen's edges, and the proxy's commands
+- a Wine program that is killed: the next window, or the desktop, has the keyboard
 - after the keyboard moved, the messages that wake fcitx5 before 5.1.13 (as tests/input_method_wake.py)
 
   LABWC=.local/labwc-install/bin/labwc python3 tests/wayland_compositor.py
 """
+import fcntl
 import os
 from pathlib import Path
 import random
@@ -43,6 +48,7 @@ import tempfile
 import time
 from Xlib import X, Xatom, Xutil, display
 from Xlib.ext import shape
+from Xlib.protocol import event
 
 LABWC = os.environ.get('LABWC', str(Path(__file__).resolve().parents[1] / '.local/labwc-install/bin/labwc'))
 SCALE = 1.5
@@ -73,6 +79,9 @@ def main():
     root = Path(__file__).resolve().parents[1]
     for name in ('rc.xml', 'menu.xml'):
         shutil.copy(root / 'wayland/labwc' / name, config / name)
+    # Window snapping, as session.sh turns it on
+    rc = config / 'rc.xml'
+    rc.write_text(rc.read_text().replace('<range>0<', '<range>1<').replace('<topMaximize>no<', '<topMaximize>yes<'))
     started = work / 'started'
     startup = work / 'startup.sh'
     startup.write_text(f'#!/bin/sh\nwlr-randr --output X11-1 --custom-mode {WIDTH}x{HEIGHT} --scale {SCALE}\n'
@@ -437,7 +446,6 @@ def run(d, ipc, compositor):
 
     def activate_message(w):
         """Wine asks the window manager to activate W"""
-        from Xlib.protocol import event
         root.send_event(event.ClientMessage(window=w, client_type=atom('_NET_ACTIVE_WINDOW'),
                                             data=(32, [1, X.CurrentTime, 0, 0, 0])),
                         event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
@@ -772,6 +780,162 @@ def run(d, ipc, compositor):
     mine.unmap(); d.flush()
     wait(lambda: f'{mine.id:x}' not in pids(), 'pids.tsv: the unmapped window goes', show=pids)
 
+    # Keys over a Linux window. Wine handles them itself over its own windows.
+    root.change_attributes(event_mask=0)
+
+    def key(*steps):
+        """Keys and the pointer on DISPLAY, as INPUT describes them"""
+        subprocess.run([sys.executable, '-c', INPUT, *steps], check=True)
+
+    def active(w, label):
+        command(f'activate {w.id:x}')
+        wait(lambda: focus() == w.id, label, show=lambda: hex(focus()))
+
+    def task(title, *args, **options):
+        w = make(title, *args, **options)
+        wait(lambda: w.id in stacking() and f'{w.id:x}' in listed(), f'{title} is a task', show=listed)
+        return w
+
+    one = task('one', 100, 100, 300, 200, pixel=0x802020)
+    two = task('two', 500, 100, 300, 200, pixel=0x208020)
+    active(one, 'keys: one is active')
+    active(two, 'keys: two is active')
+    # Without the proxy, labwc switches to the last window by itself
+    key('+Alt_L', '+Tab', '-Tab', '-Alt_L')
+    wait(lambda: focus() == one.id, 'Alt+Tab without the proxy', show=lambda: hex(focus()))
+    lock = (ipc / 'proxy.lock').open('w')  # the proxy holds it while it runs
+    fcntl.lockf(lock, fcntl.LOCK_EX, 1)
+
+    def switch(*steps):
+        """switch.tsv after these keys: STEPS and its state (o open, c chosen, x canceled)"""
+        before = read('switch.tsv')
+        key(*steps)
+        return wait(lambda: read('switch.tsv') != before and read('switch.tsv').split()[1:],
+                    f'switch.tsv after {steps}')
+
+    assert switch('+Alt_L', '+Tab', '-Tab') == ['1', 'o'], read('switch.tsv')
+    assert switch('+Tab', '-Tab') == ['2', 'o'], read('switch.tsv')
+    assert switch('+Shift_L', '+Tab', '-Tab', '-Shift_L') == ['1', 'o'], read('switch.tsv')
+    assert switch('-Alt_L') == ['1', 'c'], read('switch.tsv')
+    wait(lambda: focus() == one.id, 'Alt+Tab: the keyboard is back', show=lambda: hex(focus()))
+    assert switch('+Alt_L', '+Tab', '-Tab', '+Escape', '-Escape') == ['1', 'x'], read('switch.tsv')
+    key('-Alt_L')
+    wait(lambda: focus() == one.id, 'Alt+Tab canceled: the keyboard is back', show=lambda: hex(focus()))
+
+    key('+Super_L', '-Super_L', '+Super_L', '+r', '-r', '-Super_L', '+Control_L', '+Escape', '-Escape', '-Control_L')
+    wait(lambda: read('shellkeys.tsv').splitlines() == ['windows', 'windows 52', 'ctrl-escape'],
+         'each shell key, in order', show=lambda: read('shellkeys.tsv'))
+    wine = make('wine', 500, 400, 300, 200, 'Notepad')
+    wait(lambda: wine.id in stacking(), 'keys: a Wine window')
+    activate_message(wine)
+    wait(lambda: focus() == wine.id, 'keys: the Wine window is active', show=lambda: hex(focus()))
+    key('+Super_L', '-Super_L')
+    time.sleep(.3)
+    assert len(read('shellkeys.tsv').splitlines()) == 3, ('a Wine window has its keys itself', read('shellkeys.tsv'))
+    wine.unmap(); two.unmap(); d.flush()
+
+    # An active full screen window covers the taskbar, and not the topmost windows.
+    dock.change_attributes(background_pixel=0xc0c020)
+    dock.clear_area()
+    d.flush()
+    bar = WIDTH // 2, HEIGHT - 10  # a place on the taskbar
+    wait(lambda: shown(*bar) == 0xc0c020, 'the taskbar shows', show=lambda: hex(shown(*bar)))
+
+    def fullscreen(w, on):
+        root.send_event(_state_message(d, w, int(on), '_NET_WM_STATE_FULLSCREEN'),
+                        event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+
+    active(one, 'full screen: the window is active')
+    place = geometry(one)
+    fullscreen(one, True)
+    wait(lambda: geometry(one) == (0, 0, WIDTH, HEIGHT), 'full screen', show=lambda: geometry(one))
+    wait(lambda: shown(*bar) == 0x802020 and above(one, dock), 'full screen: over the taskbar',
+         show=lambda: (hex(shown(*bar)), stacking()))
+    clock = make('clock', WIDTH // 2 - 50, 300, 100, 50, 'Topmost', pixel=0x2020c0)
+    root.send_event(_state_message(d, clock, 1, '_NET_WM_STATE_ABOVE'),
+                    event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+    d.flush()
+    wait(lambda: focus() == clock.id, 'full screen: the topmost window is active', show=lambda: hex(focus()))
+    active(one, 'full screen: active below a topmost window')
+    wait(lambda: shown(WIDTH // 2, 320) == 0x2020c0 and above(clock, one), 'full screen: below a topmost window',
+         show=lambda: (hex(shown(WIDTH // 2, 320)), stacking()))
+    clock.unmap()
+    two = task('two', 500, 100, 300, 200, pixel=0x208020)
+    active(two, 'full screen: another window is active')
+    wait(lambda: shown(*bar) == 0xc0c020 and above(dock, one), 'the taskbar is back for another window',
+         show=lambda: (hex(shown(*bar)), stacking()))
+    active(one, 'full screen: active again')
+    wait(lambda: shown(*bar) == 0x802020, 'full screen: over the taskbar again', show=lambda: hex(shown(*bar)))
+    fullscreen(one, False)
+    wait(lambda: geometry(one) == place and shown(*bar) == 0xc0c020, 'full screen left',
+         show=lambda: (geometry(one), place, hex(shown(*bar))))
+
+    # Dragged to the screen's left edge, a window takes that half when it is
+    # let go (snapping.tsv: where it would go); at the top it is maximized.
+    def drag(x, y):
+        """ONE by its middle to X Y, still held"""
+        box = geometry(one)
+        start = box[0] + box[2] // 2, box[1] + box[3] // 2
+        key('@{},{}'.format(*start), '+1')
+        root.send_event(event.ClientMessage(window=one, client_type=atom('_NET_WM_MOVERESIZE'),
+                                            data=(32, [*start, 8, 1, 1])),
+                        event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask)
+        d.flush()
+        time.sleep(.2)
+        key('@{},{}'.format(start[0] - 30, start[1]), f'@{x},{y}')
+
+    frame = make('frame', -32000, -32000, 1, 1, 'Win4WineProxy', 0x600a0)
+    (ipc / 'frames.tmp').write_text(f'600a0 {one.id:x} 5 5 44 5 0 0 5 5\n')
+    (ipc / 'frames.tmp').replace(ipc / 'frames.tsv')
+    wait(lambda: frame.get_geometry().width == 310, 'the frame around one')
+    place = geometry(one)
+    half = WIDTH // 2, HEIGHT - 30
+
+    def near(a, b):
+        """Snapped boxes are some pixels off: labwc rounds them to layout coordinates"""
+        return len(a) == len(b) and all(abs(int(i) - int(j)) <= 3 for i, j in zip(a, b))
+
+    drag(0, 300)
+    wait(lambda: near(read('snapping.tsv').split()[1:], (0, 0, *half)), 'where it would snap to',
+         show=lambda: read('snapping.tsv'))
+    key('-1')
+    wait(lambda: near(geometry(one), (5, 44, half[0] - 10, half[1] - 49)) and read('tiled.tsv') == '600a0 0\n',
+         'snapped to the left half', show=lambda: (geometry(one), read('tiled.tsv')))
+    command('unsnap 600a0')  # Win+arrows, from the proxy
+    wait(lambda: geometry(one) == place and not read('tiled.tsv'), 'back from the left half',
+         show=lambda: (geometry(one), place, read('tiled.tsv')))
+    command('snap 600a0 1')
+    wait(lambda: near(geometry(one), (half[0] + 5, 44, half[0] - 10, half[1] - 49)) and read('tiled.tsv') == '600a0 1\n',
+         'snapped to the right half', show=lambda: (geometry(one), read('tiled.tsv')))
+    command('unsnap 600a0')
+    wait(lambda: geometry(one) == place, 'back from the right half', show=lambda: geometry(one))
+    drag(WIDTH // 2, 0)
+    key('-1')
+    wait(lambda: geometry(one) == (0, 39, WIDTH, HEIGHT - 30 - 39), 'maximized at the top', show=lambda: geometry(one))
+    one.unmap(); two.unmap(); frame.unmap(); d.flush()
+
+    # A Wine program that is killed cannot choose the next window, as Wine's do:
+    # it is the topmost one, or the desktop when there is none.
+    def kill_wine(label, after):
+        client = subprocess.Popen([sys.executable, '-c', XPING, '0x9c'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  text=True, env=dict(os.environ, DISPLAY=d.get_display_name()))
+        try:
+            xid = int(client.stdout.readline())
+            wait(lambda: focus() == xid, f'{label}: the Wine window is active', show=lambda: hex(focus()))
+        finally:
+            client.kill()
+            client.wait(10)
+        wait(lambda: focus() == after.id, f'{label}: {after.get_wm_name()} is active', 4, show=lambda: hex(focus()))
+
+    wait(lambda: not listed(), 'killed: no Linux windows', show=listed)
+    kill_wine('the only program is killed', desktop)
+    left = task('left', 100, 100, 300, 200)
+    active(left, 'killed: another window')
+    kill_wine('a program is killed', left)
+    left.unmap(); d.flush()
+    lock.close()
+
     # fcitx5 before 5.1.13 can leave a request in its queue until its next event
     server = root.create_window(-5, -5, 1, 1, 0, X.CopyFromParent, override_redirect=True)
     server.set_selection_owner(atom('@server=fcitx'), X.CurrentTime)
@@ -855,6 +1019,23 @@ xtest.fake_input(d, X.MotionNotify, x=int(sys.argv[1]), y=int(sys.argv[2]))
 d.sync()
 '''
 
+INPUT = '''import sys, time
+from Xlib import X, XK, display
+from Xlib.ext import xtest
+d = display.Display()
+for step in sys.argv[1:]:  # @X,Y the pointer; +KEY -KEY press and release; +1 -1 the left button
+    if step[0] == '@':
+        x, y = map(int, step[1:].split(','))
+        xtest.fake_input(d, X.MotionNotify, x=x, y=y)
+    elif step[1:] == '1':
+        xtest.fake_input(d, X.ButtonPress if step[0] == '+' else X.ButtonRelease, 1)
+    else:
+        code = d.keysym_to_keycode(XK.string_to_keysym(step[1:]))
+        xtest.fake_input(d, X.KeyPress if step[0] == '+' else X.KeyRelease, code)
+    d.sync()
+    time.sleep(.03)
+'''
+
 PIXEL = '''import sys
 from Xlib import X, display
 x, y = map(int, sys.argv[1:])
@@ -864,7 +1045,6 @@ print(int.from_bytes(image.data[:4], 'little') & 0xffffff)
 
 
 def _state_message(d, w, action, name):
-    from Xlib.protocol import event
     return event.ClientMessage(window=w, client_type=d.intern_atom('_NET_WM_STATE'),
                                data=(32, [action, d.intern_atom(name), 0, 1, 0]))
 
