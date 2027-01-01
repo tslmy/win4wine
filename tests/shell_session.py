@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""The same made-up user session on every shell: ReactOS, XP, 2000 and 7 (end-to-end).
+
+Run on the display of a session that session/supervisor.c --config CONFIG
+started, with the same CONFIG, whose "shell" picks the profile below. The steps
+are what a user does first; a profile says what differs between the shells, and
+which steps a shell cannot do. Every step runs, also after one that failed, and
+the summary at the end is for a pull request. Exit status 1: a step failed.
+Needs python3-xlib, xdotool and xterm, .local/bridge/exit-windows-test.exe
+(tests/exit-windows.c), and an untouched session in English. The session ends."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from Xlib import X, display, error, protocol
+
+ROOT = Path(__file__).resolve().parents[1]
+# program: the shell's explorer, which also shows the folders. start_menu: its window class.
+# unknown_type: the title of what answers a file of an unknown type. my_computer: its place
+# on the desktop, or why the step is skipped.
+SHELLS = {
+    'reactos': dict(program=r'C:\ros\ros-explorer.exe', start_menu='BaseBar',
+                    unknown_type='Open With', my_computer=(37, 90)),
+    'xp': dict(program=r'C:\xp\xp-explorer.exe', start_menu='DV2ControlHost',
+               unknown_type='Windows', my_computer="not on XP's desktop until the user puts it there"),
+    'win2k': dict(program=r'C:\win2k\w2k-explorer.exe', start_menu='BaseBar',
+                  unknown_type='Open With', my_computer=(37, 90)),
+    'win7': dict(program=r'C:\w7\w7-explorer.exe', start_menu='DV2ControlHost',
+                 unknown_type='Windows', my_computer="not on 7's desktop until the user puts it there"),
+}
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('config', type=Path)
+args = parser.parse_args()
+config = json.loads(args.config.read_text())
+shell_name = config.get('shell', 'xp')
+shell = SHELLS[shell_name]
+owner = shell['program'].rsplit('\\', 1)[1]
+state = Path(config.get('state', str(Path.home() / '.local/state/win4wine')))
+env = dict(os.environ, WINEPREFIX=str(Path(config['prefix']).resolve(strict=True)), WINEDEBUG='-all',
+           WIN4WINE_EXTERNAL_SHELL='1', WIN4WINE_FOLDER_SHELL=shell['program'],
+           WIN4WINE_SESSION_REQUEST='Z:' + str((state / 'session-request').resolve()).replace('/', '\\'))
+env.pop('WINEARCH', None)
+d = display.Display()
+class_atom = d.intern_atom('_WIN4WINE_CLASS')
+size = d.screen().root.get_geometry()
+
+
+def wait(predicate, label, timeout=60):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if predicate():
+            return
+        time.sleep(.2)
+    raise AssertionError(label)
+
+
+def status():
+    try:
+        return json.loads((state / 'status.json').read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def windows(win32_class):
+    """Viewable top-level X windows of this Win32 class, by id, with their program."""
+    found = {}
+    for w in d.screen().root.query_tree().children:
+        try:
+            if w.get_attributes().map_state != X.IsViewable:
+                continue
+            p = w.get_full_property(class_atom, X.AnyPropertyType)
+            if p and bytes(p.value).rstrip(b'\0').lower() == win32_class.lower().encode():
+                found[w.id] = w, (w.get_wm_class() or ('', ''))[0]
+        except error.XError:
+            pass
+    return found
+
+
+def xdotool(*arguments):
+    subprocess.run(['xdotool', *map(str, arguments)], check=True)
+
+
+def opened(win32_class, action, label):
+    """The window of this class that ACTION opens, and its program."""
+    old = windows(win32_class).keys()
+    new = {}
+    action()
+    wait(lambda: new.update((i, w) for i, w in windows(win32_class).items() if i not in old) or new, label)
+    return next(iter(new.values()))
+
+
+def close(window):
+    window.send_event(protocol.event.ClientMessage(window=window, client_type=d.intern_atom('WM_PROTOCOLS'),
+                                                   data=(32, [d.intern_atom('WM_DELETE_WINDOW'), X.CurrentTime, 0, 0, 0])))
+    d.flush()
+
+
+def close_all(win32_class):
+    for w, _ in windows(win32_class).values():
+        close(w)
+    wait(lambda: not windows(win32_class), f'the windows of class {win32_class} close')
+
+
+def taskbar_and_desktop():
+    for name in ('Shell_TrayWnd', 'Progman'):
+        wait(lambda: windows(name), name)
+        assert all(program == owner for _, program in windows(name).values()), f'{name} is of {owner}'
+
+
+def folder():
+    """Wine's explorer.exe hands it to the shell (Wine patch explorer-external-folder-shell)."""
+    _, program = opened('CabinetWClass', lambda: subprocess.Popen([config['wine'], 'explorer.exe', 'C:\\'], env=env),
+                        'a folder window')
+    assert program == owner, f'folder window of {program}'
+    assert not windows('ExplorerWClass'), "Wine's own folder browser"
+    close_all('CabinetWClass')
+
+
+def start_menu():
+    opened(shell['start_menu'], lambda: xdotool('key', 'super'), 'the Windows key opens it')
+    xdotool('mousemove', size.width // 2, size.height // 2, 'click', 1)
+    wait(lambda: not windows(shell['start_menu']), 'it closes at a click on the desktop')
+
+
+def unknown_type():
+    with tempfile.NamedTemporaryFile(suffix='.win4wine-unknown') as file:
+        run, _ = opened('#32770', lambda: xdotool('key', 'super+r'), 'the Run dialog')
+        time.sleep(1)  # until it has the keyboard
+        xdotool('type', 'Z:' + file.name.replace('/', '\\'))
+        answer, _ = opened('#32770', lambda: xdotool('key', 'Return'), 'an answer')
+        title = answer.get_wm_name()
+        assert title == shell['unknown_type'], f'"{title}" answers'
+        wait(lambda: run.id not in windows('#32770'), 'the Run dialog closes')
+        close_all('#32770')
+
+
+def my_computer():
+    x, y = shell['my_computer']
+    opened('CabinetWClass', lambda: xdotool('mousemove', x, y, 'click', '--repeat', 2, '--delay', 80, 1),
+           'a double click opens it')
+    close_all('CabinetWClass')
+
+
+def show_desktop():
+    opened('CabinetWClass', lambda: subprocess.Popen([config['wine'], 'explorer.exe', 'C:\\'], env=env),
+           'a folder window')
+    linux = subprocess.Popen(['xterm'])
+    try:
+        shown = lambda: (bool(windows('CabinetWClass')), bool(windows('Win4WineProxy')))
+        wait(lambda: shown() == (True, True), 'a Linux window with its frame')
+        for _ in range(2):
+            xdotool('key', 'super+d')
+            wait(lambda: shown() == (False, False), 'it minimizes the windows')
+            xdotool('key', 'super+d')
+            wait(lambda: shown() == (True, True), 'it brings the windows back')
+    finally:
+        linux.kill()
+    wait(lambda: not windows('Win4WineProxy'), 'the frame of a killed Linux window goes')
+    close_all('CabinetWClass')
+
+
+def no_restart():
+    assert status()['attempt'] == 1, f'the shell started {status()["attempt"]} times'
+
+
+def log_off():
+    """Wine patch user32-external-session-request."""
+    subprocess.run([config['wine'], str(ROOT / '.local/bridge/exit-windows-test.exe'), 'logoff'], env=env, timeout=60)
+    wait(lambda: status().get('state') == 'stopped', 'the session ends', timeout=90)
+    assert (state / 'session-request').read_text().strip() == 'logoff'
+
+
+STEPS = (
+    ('Taskbar and desktop', taskbar_and_desktop),
+    ('Folder from explorer.exe', folder),
+    ('Start menu', start_menu),
+    ('Run, with a file of an unknown type', unknown_type),
+    ('My Computer on the desktop', my_computer),
+    ('Show Desktop, with a Linux window', show_desktop),
+    ('The shell did not restart', no_restart),
+    ('Log off', log_off),
+)
+
+
+def tidy():
+    """What a failed step left open must not fail the next one."""
+    for win32_class in ('#32770', 'CabinetWClass'):
+        try:
+            close_all(win32_class)
+        except AssertionError:
+            pass
+
+
+wait(lambda: status().get('state') == 'xp-shell', 'shell readiness')
+results = []
+for name, step in STEPS:
+    reason = shell.get(step.__name__)
+    if step is my_computer and isinstance(reason, str):
+        results.append(('skipped', name, reason))
+    else:
+        try:
+            step()
+            results.append(('passed', name, ''))
+        except (AssertionError, subprocess.SubprocessError, error.XError, OSError, KeyError) as problem:
+            results.append(('FAILED', name, str(problem) or type(problem).__name__))
+            if step is not log_off:
+                tidy()
+    print(results[-1], flush=True)
+print(f'\n{shell_name}, {config.get("locale", "")}\n\n| Step | Result |\n|---|---|')
+for result, name, reason in results:
+    print(f'| {name} | {result}{reason and ": " + reason} |')
+raise SystemExit(any(result == 'FAILED' for result, _, _ in results))

@@ -137,4 +137,4 @@ ReactOS の msgina.dll のダイアログ（「Ctrl-Alt-Delete キーを押し�
 - Wayland のセッション（`--wayland`、「ReactOS Shell (Wine, Wayland)」）は XP のシェルの Wayland のセッションと同じ labwc で動きます。
   XP のシェルと同じく、X11 のセッションより実験的です（[wayland.md](wayland.md)）。
 
-試験は `tests/reactos_session.py`（[development.md](development.md)）です。
+試験は `tests/shell_session.py`（[development.md](development.md)）です。

@@ -1,5 +1,5 @@
 # A ReactOS session (Dockerfile's desktop) used as a person would use it:
-# tests/reactos_session.py. ReactOS is free; the other shells need a Windows
+# tests/shell_session.py. ReactOS is free; the other shells need a Windows
 # medium, which CI must not have.
 #
 # Wine is built from wine/ and cached, so only a change of wine/ builds it (long;
@@ -69,7 +69,7 @@ jobs:
           docker exec session timeout 600 sh -c \
             'until grep -qs xp-shell ~/.local/state/win4wine/status.json; do sleep 1; done'
           docker exec -e DISPLAY=:0 session \
-            python3 -u /src/tests/reactos_session.py /home/user/.config/win4wine/reactos-session.json
+            python3 -u /src/tests/shell_session.py /home/user/.config/win4wine/reactos-session.json
 
       - name: Logs
         if: failure()
