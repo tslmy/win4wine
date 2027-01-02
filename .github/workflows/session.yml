@@ -1,6 +1,6 @@
 # A ReactOS session (Dockerfile's desktop) used as a person would use it:
-# tests/shell_session.py. ReactOS is free; the other shells need a Windows
-# medium, which CI must not have.
+# tests/shell_session.py, on X11 and on Wayland. ReactOS is free; the other
+# shells need a Windows medium, which CI must not have.
 #
 # Wine is built from wine/ and cached, so only a change of wine/ builds it (long;
 # a pull request's build stays its own, master's is for all).
@@ -60,23 +60,52 @@ jobs:
           docker run --rm -v "$PWD:/src" toolchain i686-w64-mingw32-gcc -std=c11 -O2 -municode \
             tests/exit-windows.c -o .local/bridge/exit-windows-test.exe -luser32 -lgdi32
 
-      - name: Session
+      - name: The Wayland session's compositor
         run: |
-          docker run -d --name session --entrypoint sleep -v "$PWD:/src:ro" win4wine infinity
-          docker exec -u root session sh -c 'apt-get update && apt-get install -y --no-install-recommends \
-            python3-xlib xdotool imagemagick'
-          docker exec -d session sh -c '/opt/win4wine/docker/desktop.sh reactos > ~/session.log 2>&1'
-          docker exec session timeout 600 sh -c \
+          docker run --rm -v "$PWD:/src" toolchain sh -c 'git config --global --add safe.directory "*" &&
+            apt-get update && apt-get install -y --no-install-recommends $(grep -v "^#" wayland/packages.txt) &&
+            wayland/build.sh'
+
+      # A container each. Wayland: labwc is a window on the same X server (:0),
+      # which has the pointer and the keyboard; Xwayland (:1) has the windows
+      - name: Containers
+        id: containers
+        run: |
+          for name in x11 wayland; do
+            docker run -d --name $name --entrypoint sleep -v "$PWD:/src:ro" win4wine infinity
+            docker exec -u root $name sh -c 'apt-get update && apt-get install -y --no-install-recommends \
+              python3-xlib xdotool imagemagick'
+          done
+          docker exec -u root wayland sh -c \
+            'apt-get install -y --no-install-recommends $(grep -v "^#" /src/wayland/packages.txt)'
+
+      - name: Session on X11
+        run: |
+          docker exec -d x11 sh -c '/opt/win4wine/docker/desktop.sh reactos > ~/session.log 2>&1'
+          docker exec x11 timeout 600 sh -c \
             'until grep -qs xp-shell ~/.local/state/win4wine/status.json; do sleep 1; done'
-          docker exec -e DISPLAY=:0 session \
+          docker exec -e DISPLAY=:0 x11 \
             python3 -u /src/tests/shell_session.py /home/user/.config/win4wine/reactos-session.json
+
+      - name: Session on Wayland
+        if: ${{ !cancelled() && steps.containers.outcome == 'success' }}
+        run: |
+          docker exec -d -e LABWC=/src/.local/labwc-install/bin/labwc wayland \
+            sh -c '/opt/win4wine/docker/desktop.sh reactos > ~/session.log 2>&1'
+          docker exec wayland timeout 600 sh -c \
+            'until grep -qs xp-shell ~/.local/state/win4wine/status.json; do sleep 1; done'
+          docker exec -e DISPLAY=:1 wayland \
+            python3 -u /src/tests/shell_session.py --input :0 /home/user/.config/win4wine/reactos-session.json
 
       - name: Logs
         if: failure()
         run: |
-          docker exec -e DISPLAY=:0 session import -window root /home/user/.local/state/win4wine/screen.png || true
-          docker exec session cat /home/user/session.log || true
-          docker cp session:/home/user/.local/state/win4wine .local/session-logs
+          mkdir -p .local/session-logs
+          for name in x11 wayland; do
+            docker exec -e DISPLAY=:0 $name import -window root /home/user/.local/state/win4wine/screen.png || true
+            docker exec $name cat /home/user/session.log || true
+            docker cp $name:/home/user/.local/state/win4wine .local/session-logs/$name || true
+          done
 
       - uses: actions/upload-artifact@v4
         if: failure()

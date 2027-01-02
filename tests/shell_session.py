@@ -4,8 +4,10 @@
 Run on the display of a session that session/supervisor.c --config CONFIG
 started, with the same CONFIG, whose "shell" picks the profile below. The steps
 are what a user does first; a profile says what differs between the shells, and
-which steps a shell cannot do. Every step runs, also after one that failed, and
-the summary at the end is for a pull request. Exit status 1: a step failed.
+which steps a shell cannot do. On Wayland, run it on Xwayland's display, with
+--input for the display that shows the compositor. Every step runs, also after one
+that failed, and the summary at the end is for a pull request. Exit status 1: a
+step failed.
 Needs python3-xlib, xdotool and xterm, .local/bridge/exit-windows-test.exe
 (tests/exit-windows.c), and an untouched session in English. The session ends."""
 import argparse
@@ -36,6 +38,7 @@ SHELLS = {
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('config', type=Path)
+parser.add_argument('--input', metavar='DISPLAY', help='Wayland: the X display that labwc has its window on')
 args = parser.parse_args()
 config = json.loads(args.config.read_text())
 shell_name = config.get('shell', 'xp')
@@ -69,13 +72,16 @@ def status():
 
 def windows(win32_class):
     """Viewable top-level X windows of this Win32 class, by id, with their program."""
-    found = {}
+    found, minimized = {}, bool(args.input)
     for w in d.screen().root.query_tree().children:
         try:
             if w.get_attributes().map_state != X.IsViewable:
                 continue
             p = w.get_full_property(class_atom, X.AnyPropertyType)
-            if p and bytes(p.value).rstrip(b'\0').lower() == win32_class.lower().encode():
+            name = bytes(p.value).rstrip(b'\0').lower() if p else b''
+            # labwc keeps minimized windows mapped, below the desktop
+            minimized = minimized and name != b'progman'
+            if name == win32_class.lower().encode() and not minimized:
                 found[w.id] = w, (w.get_wm_class() or ('', ''))[0]
         except error.XError:
             pass
@@ -83,7 +89,8 @@ def windows(win32_class):
 
 
 def xdotool(*arguments):
-    subprocess.run(['xdotool', *map(str, arguments)], check=True)
+    subprocess.run(['xdotool', *map(str, arguments)], check=True,
+                   env=dict(os.environ, DISPLAY=args.input or d.get_display_name()))
 
 
 def opened(win32_class, action, label):

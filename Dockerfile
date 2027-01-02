@@ -91,6 +91,8 @@ COPY scripts scripts
 COPY session/app-defaults session/app-defaults
 COPY wine/patches wine/patches
 COPY xp-explorer xp-explorer
+COPY wayland/session.sh wayland/session.sh
+COPY wayland/labwc wayland/labwc
 COPY --from=dist / .local/
 COPY docker/desktop.sh docker/desktop.sh
 USER user

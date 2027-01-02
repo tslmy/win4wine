@@ -17,6 +17,8 @@
 #   VNC_PASSWORD  asked for by noVNC and VNC viewers (default: none). VNC uses
 #                 its first 8 characters
 #   SHELL_LANG    ja or en: the ReactOS shell's language (default: en), for a new prefix
+#   LABWC         the patched labwc (wayland/build.sh), which the image has not: the
+#                 Wayland session, in a window on the X server
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 w4w=$root/.local/bin/w4w
@@ -172,7 +174,12 @@ say 'Ready: http://localhost:6080/vnc.html?autoconnect=1&resize=scale (the port 
 DBUS_SESSION_BUS_ADDRESS=$(dbus-daemon --session --fork --print-address)
 export DBUS_SESSION_BUS_ADDRESS
 # docker stop ends the session as a log off does, so that Wine writes its registry
-"$root/.local/bridge/supervisor" --config "$config" &
+session=("$root/.local/bridge/supervisor")
+if [[ -n ${LABWC:-} ]]; then
+    session=("$root/wayland/session.sh" "$LABWC")
+    export WLR_BACKENDS=x11 WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1
+fi
+"${session[@]}" --config "$config" &
 supervisor=$!
 trap 'kill -TERM "$supervisor" 2>/dev/null || true' TERM INT
 status=0

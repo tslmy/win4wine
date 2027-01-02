@@ -660,19 +660,8 @@ else
         locales
     )
     if [[ $wayland == yes ]]; then
-        packages+=(
-            # labwc and wlroots (wayland/build.sh), Xwayland, the outputs' settings
-            build-essential pkg-config
-            meson ninja-build wayland-protocols libwayland-dev libxkbcommon-dev libxml2-dev
-            libcairo2-dev libpango1.0-dev libglib2.0-dev libinput-dev libpixman-1-dev libpng-dev
-            librsvg2-dev libdrm-dev libgbm-dev libegl-dev libgles-dev libseat-dev libdisplay-info-dev
-            libliftoff-dev liblcms2-dev hwdata libxcb1-dev libxcb-composite0-dev libxcb-dri3-dev
-            libxcb-errors-dev libxcb-ewmh-dev libxcb-icccm4-dev libxcb-present-dev libxcb-randr0-dev
-            libxcb-render0-dev libxcb-render-util0-dev libxcb-res0-dev libxcb-shm0-dev
-            libxcb-xfixes0-dev libxcb-xinput-dev xwayland wlr-randr
-            # (libseat built into labwc where the system's is too old: Debian 12)
-            libsystemd-dev
-        )
+        # shellcheck disable=SC2207 # a package per word
+        packages+=($(grep -v '^#' "$root/wayland/packages.txt"))
     fi
     if [[ $greeter == yes ]]; then
         # (the logon screens load liblightdm-gobject; lightdm-gtk-greeter is their fallback)
