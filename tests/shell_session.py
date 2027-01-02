@@ -70,18 +70,20 @@ def status():
         return {}
 
 
-def windows(win32_class):
-    """Viewable top-level X windows of this Win32 class, by id, with their program."""
-    found, minimized = {}, bool(args.input)
+def windows(win32_class, all_windows=not args.input):
+    """Viewable top-level X windows of this Win32 class, by id, with their program.
+
+    labwc keeps minimized windows mapped, below the desktop, where a new window
+    is for a moment too."""
+    found = {}
     for w in d.screen().root.query_tree().children:
         try:
             if w.get_attributes().map_state != X.IsViewable:
                 continue
             p = w.get_full_property(class_atom, X.AnyPropertyType)
             name = bytes(p.value).rstrip(b'\0').lower() if p else b''
-            # labwc keeps minimized windows mapped, below the desktop
-            minimized = minimized and name != b'progman'
-            if name == win32_class.lower().encode() and not minimized:
+            all_windows = all_windows or name == b'progman'
+            if name == win32_class.lower().encode() and all_windows:
                 found[w.id] = w, (w.get_wm_class() or ('', ''))[0]
         except error.XError:
             pass
@@ -109,9 +111,9 @@ def close(window):
 
 
 def close_all(win32_class):
-    for w, _ in windows(win32_class).values():
+    for w, _ in windows(win32_class, all_windows=True).values():
         close(w)
-    wait(lambda: not windows(win32_class), f'the windows of class {win32_class} close')
+    wait(lambda: not windows(win32_class, all_windows=True), f'the windows of class {win32_class} close')
 
 
 def taskbar_and_desktop():
@@ -131,6 +133,7 @@ def folder():
 
 def start_menu():
     opened(shell['start_menu'], lambda: xdotool('key', 'super'), 'the Windows key opens it')
+    time.sleep(.5)  # as a person: a click as the menu opens can be lost
     xdotool('mousemove', size.width // 2, size.height // 2, 'click', 1)
     wait(lambda: not windows(shell['start_menu']), 'it closes at a click on the desktop')
 
