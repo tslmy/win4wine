@@ -20,7 +20,8 @@ from Xlib import X, display, error, protocol
 ROOT = Path(__file__).resolve().parents[1]
 # program: the shell's explorer, which also shows the folders. start_menu: its window class.
 # unknown_type: the title of what answers a file of an unknown type. my_computer: its place
-# on the desktop, or why the step is skipped.
+# on the desktop, or why the step is skipped. show_my_computer: the desktop is without it until
+# the user asks for it, so the test does (it stays in the prefix).
 SHELLS = {
     'reactos': dict(program=r'C:\ros\ros-explorer.exe', start_menu='BaseBar',
                     unknown_type='Open With', my_computer=(37, 90)),
@@ -29,7 +30,7 @@ SHELLS = {
     'win2k': dict(program=r'C:\win2k\w2k-explorer.exe', start_menu='BaseBar',
                   unknown_type='Open With', my_computer=(37, 90)),
     'win7': dict(program=r'C:\w7\w7-explorer.exe', start_menu='DV2ControlHost',
-                 unknown_type='Windows', my_computer="not on 7's desktop until the user puts it there"),
+                 unknown_type='Windows', my_computer=(37, 31), show_my_computer=True),
 }
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -139,6 +140,12 @@ def unknown_type():
 
 
 def my_computer():
+    if shell.get('show_my_computer'):  # what Desktop Icon Settings writes, then Refresh
+        subprocess.run([config['wine'], 'reg', 'add', r'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer'
+                        r'\HideDesktopIcons\NewStartPanel', '/v', '{20D04FE0-3AEA-1069-A2D8-08002B30309D}',
+                        '/t', 'REG_DWORD', '/d', '0', '/f'], env=env, timeout=60, check=True)
+        xdotool('mousemove', size.width // 2, size.height // 2, 'click', 1, 'key', 'F5')
+        time.sleep(3)
     x, y = shell['my_computer']
     opened('CabinetWClass', lambda: xdotool('mousemove', x, y, 'click', '--repeat', 2, '--delay', 80, 1),
            'a double click opens it')
