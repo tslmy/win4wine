@@ -147,8 +147,10 @@ def my_computer():
         xdotool('mousemove', size.width // 2, size.height // 2, 'click', 1, 'key', 'F5')
         time.sleep(3)
     x, y = shell['my_computer']
-    opened('CabinetWClass', lambda: xdotool('mousemove', x, y, 'click', '--repeat', 2, '--delay', 80, 1),
-           'a double click opens it')
+    window, _ = opened('CabinetWClass', lambda: xdotool('mousemove', x, y, 'click', '--repeat', 2, '--delay', 80, 1),
+                       'a double click opens it')
+    # "Computer" on 7, "My Computer" on the others: not the Recycle Bin beside it
+    wait(lambda: (window.get_wm_name() or '').endswith('Computer'), 'the window is of My Computer', timeout=10)
     close_all('CabinetWClass')
 
 
