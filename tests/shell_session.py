@@ -27,6 +27,7 @@ SHELLS = {
                     unknown_type='Open With', my_computer=(37, 90)),
     'xp': dict(program=r'C:\xp\xp-explorer.exe', start_menu='DV2ControlHost',
                unknown_type='Windows', my_computer=(37, 95)),
+    # Not tested yet: guesses, mostly the values of ReactOS, whose shell looks like 2000's
     'win2k': dict(program=r'C:\win2k\w2k-explorer.exe', start_menu='BaseBar',
                   unknown_type='Open With', my_computer=(37, 90)),
     'win7': dict(program=r'C:\w7\w7-explorer.exe', start_menu='DV2ControlHost',
